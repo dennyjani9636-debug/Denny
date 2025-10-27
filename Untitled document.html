@@ -1,0 +1,429 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Surprise</title>
+<style>
+  html,body{
+    height:100%;
+    margin:0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    -webkit-font-smoothing:antialiased;
+    -moz-osx-font-smoothing:grayscale;
+    background: radial-gradient(circle at 10% 20%, #ffdee9 0%, transparent 20%),
+                radial-gradient(circle at 95% 80%, #b5fffc 0%, transparent 20%),
+                linear-gradient(135deg, #f6d365 0%, #fda085 30%, #fbc2eb 60%, #a6c1ee 100%);
+    overflow:hidden;
+  }
+
+
+  /* subtle film grain */
+  body::before{
+    content:"";
+    position:fixed; inset:0; pointer-events:none;
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><filter id="g"><feTurbulence baseFrequency="0.8" numOctaves="1" /></filter><rect width="100%" height="100%" filter="url(%23g)" opacity="0.02" /></svg>');
+    mix-blend-mode:soft-light;
+  }
+
+
+  .scene{
+    position:relative;
+    height:100vh;
+    width:100%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+
+
+  /* big glowing heart in center */
+  .heart {
+    position:relative;
+    width:220px;
+    height:200px;
+    transform:rotate(-45deg) scale(1);
+    animation: pulse 3.6s ease-in-out infinite;
+    filter: drop-shadow(0 10px 30px rgba(209,33,123,0.18));
+  }
+  .heart::before,
+  .heart::after{
+    content:"";
+    position:absolute;
+    width:220px;
+    height:220px;
+    background: radial-gradient(circle at 30% 25%, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0.05) 8%, transparent 45%),
+                linear-gradient(180deg, rgba(255,150,190,0.95), rgba(210,80,130,0.9));
+    border-radius:50%;
+    top:-110px;
+    left:0;
+    mix-blend-mode:screen;
+    opacity:0.95;
+  }
+  .heart::after{
+    left:110px;
+    top:0;
+    transform:translate(-50%, -50%);
+  }
+  .heart > .core{
+    position:absolute;
+    width:100%;
+    height:100%;
+    background: linear-gradient(135deg, rgba(255,140,180,0.95), rgba(220,80,140,0.95) 60%);
+    border-radius:20px 20px 0 0;
+    transform: rotate(45deg);
+    filter: blur(0.6px);
+  }
+
+
+  @keyframes pulse {
+    0% { transform: rotate(-45deg) scale(0.95) }
+    50% { transform: rotate(-45deg) scale(1.06) }
+    100% { transform: rotate(-45deg) scale(0.95) }
+  }
+
+
+  /* floating hearts canvas sits full screen but behind center heart */
+  #canvas {
+    position:fixed;
+    inset:0;
+    z-index:0;
+    pointer-events:none;
+  }
+
+
+  /* subtle twinkle */
+  .sparkle{
+    position:absolute;
+    width:6px; height:6px;
+    border-radius:50%;
+    background:rgba(255,255,255,0.9);
+    filter: blur(0.6px);
+    opacity:0.9;
+    animation: sparkle 2s linear infinite;
+  }
+  @keyframes sparkle {
+    0% { transform: translateY(0) scale(1); opacity:0.9 }
+    100% { transform: translateY(-40px) scale(0.6); opacity:0 }
+  }
+
+
+  /* play/pause control (subtle) */
+  .control {
+    position:fixed;
+    right:18px;
+    bottom:18px;
+    width:48px;
+    height:48px;
+    border-radius:50%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    z-index:50;
+    background: rgba(255,255,255,0.08);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.12);
+    cursor:pointer;
+    transition: transform .18s ease;
+  }
+  .control:active{ transform: scale(.96) }
+  .control svg { width:20px; height:20px; fill: white; opacity:0.92; }
+
+
+  /* hide focus outlines for aesthetics */
+  .control:focus { outline: none; box-shadow: 0 0 0 3px rgba(255,255,255,0.06) }
+  
+  /* responsive */
+  @media (max-width:520px){
+    .heart{ width:160px; height:150px }
+    .heart::before, .heart::after { width:160px; height:160px; top:-80px }
+  }
+</style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+
+  <div class="scene" aria-hidden="true">
+    <div class="heart" role="img" aria-label="heart">
+      <div class="core"></div>
+    </div>
+  </div>
+
+
+  <!-- subtle tap hint (visually almost invisible) removed to keep 'no text' requirement -->
+  <button id="control" class="control" aria-label="play or pause">
+    <!-- initial icon is 'play' -->
+    <svg id="icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+
+
+<script>
+/* Floating hearts particle system on canvas */
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let DPR = window.devicePixelRatio || 1;
+
+
+function resize(){
+  DPR = window.devicePixelRatio || 1;
+  canvas.width = Math.floor(window.innerWidth * DPR);
+  canvas.height = Math.floor(window.innerHeight * DPR);
+  canvas.style.width = window.innerWidth + 'px';
+  canvas.style.height = window.innerHeight + 'px';
+  ctx.scale(DPR, DPR);
+}
+resize();
+window.addEventListener('resize', () => {
+  // reset transform and resize
+  ctx.setTransform(1,0,0,1,0,0);
+  resize();
+});
+
+
+function random(min,max){ return Math.random()*(max-min)+min; }
+
+
+class Heart {
+  constructor(){
+    this.reset();
+  }
+  reset(){
+    this.x = random(0, innerWidth);
+    this.y = innerHeight + random(10, 120);
+    this.vy = random(0.3, 1.2);
+    this.vx = random(-0.5, 0.5);
+    this.size = random(8, 28);
+    this.opacity = random(0.08, 0.35);
+    this.rotate = random(0, Math.PI*2);
+    this.ttl = random(7000, 16000);
+    this.birth = Date.now();
+    this.hue = random(320, 360); // pink range
+  }
+  draw(){
+    const life = (Date.now()-this.birth)/this.ttl;
+    if (life > 1){ this.reset(); return; }
+    this.y -= this.vy;
+    this.x += this.vx * (1 - life*0.5);
+    this.rotate += 0.01;
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(Math.sin(this.rotate) * 0.15);
+    ctx.globalAlpha = this.opacity * (1 - life*0.7);
+    drawHeartShape(ctx, 0, 0, this.size, this.hue);
+    ctx.restore();
+  }
+}
+function drawHeartShape(ctx, x, y, size, hue){
+  ctx.beginPath();
+  const s = size / 20;
+  ctx.moveTo(x, y - 10*s);
+  ctx.bezierCurveTo(x + 12*s, y - 35*s, x + 55*s, y - 15*s, x, y + 30*s);
+  ctx.bezierCurveTo(x - 55*s, y - 15*s, x - 12*s, y - 35*s, x, y - 10*s);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(x - size, y - size, x + size, y + size);
+  g.addColorStop(0, `hsla(${hue}, 85%, 65%, 0.98)`);
+  g.addColorStop(1, `hsla(${hue-20}, 75%, 50%, 0.92)`);
+  ctx.fillStyle = g;
+  ctx.fill();
+  // highlight
+  ctx.globalCompositeOperation = 'screen';
+  ctx.beginPath();
+  ctx.ellipse(x - size*0.28, y - size*0.6, size*0.36, size*0.18, 0, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+
+let hearts = new Array(26).fill(0).map(()=>new Heart());
+
+
+function animate(){
+  ctx.clearRect(0,0,innerWidth,innerHeight);
+  // soft glow layer
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  hearts.forEach(h => h.draw());
+  ctx.restore();
+  requestAnimationFrame(animate);
+}
+animate();
+
+
+/* small floating sparkles */
+for(let i=0;i<12;i++){
+  const s = document.createElement('div');
+  s.className = 'sparkle';
+  s.style.left = Math.random()*100 + '%';
+  s.style.top = Math.random()*100 + '%';
+  s.style.animationDuration = (2 + Math.random()*2) + 's';
+  s.style.opacity = (0.2 + Math.random()*0.8);
+  document.body.appendChild(s);
+}
+
+
+/* WebAudio synth: gentle ambient chords loop */
+let audioCtx = null;
+let isPlaying = false;
+let masterGain, chordInterval;
+
+
+function createAudio(){
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.0; // start silent
+  masterGain.connect(audioCtx.destination);
+
+
+  // slow tremolo for warmth
+  const lfo = audioCtx.createOscillator();
+  const lfoGain = audioCtx.createGain();
+  lfo.type = 'sine';
+  lfo.frequency.value = 0.15;
+  lfoGain.gain.value = 0.12;
+  lfo.connect(lfoGain);
+  lfoGain.connect(masterGain.gain);
+  lfo.start(0);
+
+
+  // ambient reverb via simple feedback delay (not convolution to keep small)
+  const delay = audioCtx.createDelay();
+  delay.delayTime.value = 0.55;
+  const fb = audioCtx.createGain();
+  fb.gain.value = 0.36;
+  delay.connect(fb);
+  fb.connect(delay);
+  delay.connect(masterGain);
+
+
+  // connect separate chain so chords go through delay and dry to master
+  // we will schedule chord voices by creating oscillators per note
+  function playChord(notes, duration = 4.2){
+    const now = audioCtx.currentTime;
+    notes.forEach((freq, i) => {
+      const o1 = audioCtx.createOscillator();
+      const o2 = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o1.type = 'sine';
+      o2.type = 'sawtooth';
+      o1.frequency.value = freq;
+      o2.frequency.value = freq * 0.999 + (i%2?0.6:0);
+      o2.detune.value = (i%2?8:-6);
+      g.gain.value = 0.0;
+      // small filter to warm the sawtooth
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1200;
+
+
+      o1.connect(g);
+      o2.connect(filter);
+      filter.connect(g);
+
+
+      const splitGain = audioCtx.createGain();
+      g.connect(splitGain);
+      splitGain.connect(masterGain); // dry
+      splitGain.connect(delay);      // wet
+
+
+      // envelope
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.33/(i+1), now + 1.0);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + duration - 0.6);
+
+
+      o1.start(now);
+      o2.start(now);
+      o1.stop(now + duration + 0.1);
+      o2.stop(now + duration + 0.1);
+    });
+  }
+
+
+  // chord progression in Hz (soft, major-ish)
+  const base = 220; // A3
+  const progression = [
+    [base, base*1.2599, base*1.4983], // A - C# - E (A major)
+    [base*0.8909, base*1.1225, base*1.3348], // F# minor-ish color
+    [base*1.1225, base*1.2599, base*1.4983], // C# minor-ish
+    [base*0.839, base*1.0, base*1.2599] // G - A - C#
+  ];
+
+
+  // schedule repeating chords
+  let idx = 0;
+  chordInterval = setInterval(()=>{
+    playChord(progression[idx % progression.length]);
+    idx++;
+  }, 4200);
+
+
+  // gentle fade-in
+  masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+  masterGain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+  masterGain.gain.exponentialRampToValueAtTime(0.18, audioCtx.currentTime + 2.2);
+}
+
+
+/* Play / Pause handling */
+const control = document.getElementById('control');
+const icon = document.getElementById('icon');
+
+
+function setPlayingUI(playing){
+  if(playing){
+    // show pause icon
+    icon.innerHTML = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+  } else {
+    // show play icon
+    icon.innerHTML = '<path d="M8 5v14l11-7z"/>';
+  }
+}
+
+
+control.addEventListener('click', async (e) => {
+  e.preventDefault();
+  if(!audioCtx){
+    createAudio();
+  }
+  if(!isPlaying){
+    try{
+      await audioCtx.resume();
+      isPlaying = true;
+      setPlayingUI(true);
+    }catch(err){
+      // fallback: show icon change anyway
+      isPlaying = true;
+      setPlayingUI(true);
+    }
+  } else {
+    audioCtx.suspend();
+    isPlaying = false;
+    setPlayingUI(false);
+  }
+});
+
+
+/* Try to autoplay once (may be blocked) */
+window.addEventListener('load', () => {
+  // create audio context but don't start until user interaction if autoplay blocked
+  try {
+    createAudio();
+    // try resume immediately (some browsers allow)
+    audioCtx.resume().then(()=>{
+      isPlaying = true;
+      setPlayingUI(true);
+    }).catch(()=>{ /* blocked; user tap will start */ });
+  } catch(e){ /* ignore */ }
+});
+
+
+/* Prevent accidental selection / scrolling interference */
+document.addEventListener('touchmove', (e)=>{ /* allow normal scroll */ }, {passive:true});
+
+
+</script>
+</body>
+</html>
